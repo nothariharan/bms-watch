@@ -127,6 +127,46 @@ def run_check(args, cinemas):
     return found
 
 
+def fmt_time(t):
+    return f"{t[8:10]}:{t[10:12]}" if len(t) >= 12 else t
+
+
+def run_track(args):
+    """Alert on NEW showtimes (any movie in --movie, any date in range, any cinema). First run = silent baseline."""
+    from datetime import timedelta
+    start = datetime.strptime(args.start, "%Y%m%d")
+    dates = [(start + timedelta(days=i)).strftime("%Y%m%d") for i in range(args.days)]
+    state = load_state()
+    seen = set(state.get("seen", []))
+    first = "seen" not in state
+    new_lines = []
+    for code in args.cinema:
+        for d in dates:
+            try:
+                payload = fetch_shows(code, args.region, d)
+            except Exception as e:
+                print(f"[{datetime.now():%H:%M}] {code} {d}: error {e}", file=sys.stderr)
+                continue
+            for mv in args.movie:
+                for title, dim, _, times in find_matches(payload, mv, d, args.format, args.language):
+                    for t in times:
+                        k = f"{code}|{d}|{title}|{dim}|{t}"
+                        if k not in seen:
+                            seen.add(k)
+                            new_lines.append(f"{title} {d[6:]}/{d[4:6]} {fmt_time(t)} [{dim}] @ {code}")
+    state["seen"] = sorted(seen)
+    save_state(state)
+    stamp = f"[{datetime.now():%H:%M}]"
+    if first:
+        print(f"{stamp} baseline saved: {len(seen)} existing shows (no alert)")
+        notify("BMS watcher started", f"Tracking {', '.join(args.movie)} from {args.start} for {args.days} days. "
+                                      f"{len(seen)} existing shows ignored; you'll be alerted on new ones.")
+    elif new_lines:
+        notify(f"{len(new_lines)} NEW show(s)!", "\n".join(new_lines[:15]))
+    else:
+        print(f"{stamp} no new shows ({len(seen)} known)")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -144,12 +184,25 @@ def main():
         if name == "watch":
             p.add_argument("--interval", type=int, default=1800, help="seconds, default 1800 (30 min)")
             p.add_argument("--keep-going", action="store_true", help="don't exit after first alert")
+    t = sub.add_parser("track", help="alert on NEW shows across dates/movies (loops)")
+    t.add_argument("--movie", action="append", required=True, help="title substring, repeatable")
+    t.add_argument("--from", dest="start", required=True, help="first date YYYYMMDD")
+    t.add_argument("--days", type=int, default=7, help="how many days to watch from --from")
+    t.add_argument("--region", required=True)
+    t.add_argument("--cinema", action="append", required=True)
+    t.add_argument("--language")
+    t.add_argument("--format")
+    t.add_argument("--interval", type=int, default=1800)
     a = ap.parse_args()
 
     if a.cmd == "venues":
         for x in list_venues(a.region, a.query):
             print(f'{x.get("VenueCode"):8} {x.get("VenueName")}')
         return
+    if a.cmd == "track":
+        while True:
+            run_track(a)
+            time.sleep(a.interval)
     if a.cmd == "check":
         sys.exit(0 if run_check(a, a.cinema) else 1)
     while True:  # watch

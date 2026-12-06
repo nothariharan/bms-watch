@@ -18,3 +18,18 @@ assert b.run_check(args, ["PVBL"]) and len(sent) == 1   # deduped
 b.fetch_shows = lambda *a: {"ShowDetails": []}
 assert not b.run_check(types.SimpleNamespace(movie="avatar", date="20261212", region="BANG", format=None, language=None), ["OTHER"])
 print("all ok")
+
+# --- track mode ---
+import types as T
+b.STATE_FILE = b.Path("/tmp/st2.json"); b.STATE_FILE.unlink(missing_ok=True)
+sent.clear()
+def mk(times, d="20261217"): return {"ShowDetails":[{"Date":d,"Event":[{"EventTitle":"Avengers: Doomsday","ChildEvents":[{"EventDimension":"3D","EventLanguage":"English","ShowTimes":[{"ShowDateTime":t} for t in times]}]}]}]}
+cur = {"t": ["202612171310"]}
+b.fetch_shows = lambda c, r, d: mk(cur["t"] if d == "20261217" else [], d)
+a = T.SimpleNamespace(start="20261217", days=3, movie=["doomsday","dune"], cinema=["PGMV"], region="CHEN", language="english", format=None)
+b.run_track(a); assert len(sent) == 1 and "Tracking" in sent[0]      # baseline, startup ping only
+b.run_track(a); assert len(sent) == 1                                 # nothing new
+cur["t"] = ["202612171310", "202612172020"]
+b.run_track(a); assert len(sent) == 2 and "20:20" in sent[1]          # new show alerts
+b.run_track(a); assert len(sent) == 2
+print("track ok")
