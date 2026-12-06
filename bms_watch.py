@@ -55,7 +55,7 @@ def fetch_shows(venue_code, region, date):
     return http_get(SHOWTIMES_URL, {"dateCode": date, "venueCode": venue_code, "regionCode": region})
 
 
-def find_matches(payload, movie, date, fmt=None):
+def find_matches(payload, movie, date, fmt=None, lang=None):
     """Return [(title, format, [showtimes])] for the movie on that date."""
     out = []
     movie = movie.lower()
@@ -69,6 +69,10 @@ def find_matches(payload, movie, date, fmt=None):
                 dim = child.get("EventDimension") or ""
                 if fmt and fmt.lower() != dim.lower():
                     continue
+                cl = child.get("EventLanguage") or ""
+                if lang and lang.lower() not in cl.lower():
+                    continue
+                dim = f"{cl} {dim}".strip()
                 times = [s.get("ShowDateTime", "") for s in child.get("ShowTimes") or []]
                 out.append((ev.get("EventTitle"), dim, child.get("EventName") or "", times))
     return out
@@ -103,9 +107,9 @@ def save_state(state):
 def run_check(args, cinemas):
     state, found = load_state(), False
     for code in cinemas:
-        key = f"{args.movie.lower()}|{args.date}|{code}|{args.format or ''}"
+        key = f"{args.movie.lower()}|{args.date}|{code}|{args.format or ''}|{(args.language or '').lower()}"
         try:
-            matches = find_matches(fetch_shows(code, args.region, args.date), args.movie, args.date, args.format)
+            matches = find_matches(fetch_shows(code, args.region, args.date), args.movie, args.date, args.format, args.language)
         except Exception as e:  # network blip / block: log and carry on, next tick retries
             print(f"[{datetime.now():%H:%M}] {code}: error {e}", file=sys.stderr)
             continue
@@ -135,6 +139,7 @@ def main():
         p.add_argument("--date", required=True, help="YYYYMMDD")
         p.add_argument("--region", required=True, help="BMS region code, e.g. BANG, MUMBAI is MUMBAI, HYD")
         p.add_argument("--cinema", action="append", required=True, help="venue code, repeatable")
+        p.add_argument("--language", help="e.g. english, tamil, hindi (optional)")
         p.add_argument("--format", help="exact format, e.g. 'IMAX 2D' (optional)")
         if name == "watch":
             p.add_argument("--interval", type=int, default=1800, help="seconds, default 1800 (30 min)")
