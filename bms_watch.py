@@ -26,12 +26,19 @@ STATE_FILE = Path(os.environ.get("BMS_STATE", Path.home() / ".bms_watch_state.js
 
 
 def http_get(url, params=None):
-    from curl_cffi import requests  # impersonates Chrome TLS so Cloudflare lets us through
+    UA = ("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
+          "Chrome/126.0 Mobile Safari/537.36")
+    try:
+        from curl_cffi import requests  # impersonates Chrome TLS so Cloudflare lets us through
 
-    r = requests.get(url, params=params, impersonate="chrome", timeout=30,
-                     headers={"Accept": "application/json, text/plain, */*"})
-    r.raise_for_status()
-    return r.json()
+        r = requests.get(url, params=params, impersonate="chrome", timeout=30,
+                         headers={"Accept": "application/json, text/plain, */*"})
+        r.raise_for_status()
+        return r.json()
+    except ImportError:  # e.g. Termux where curl_cffi won't install: plain urllib, fine on home/mobile IPs
+        q = url + ("?" + urllib.parse.urlencode(params) if params else "")
+        req = urllib.request.Request(q, headers={"User-Agent": UA, "Accept": "application/json"})
+        return json.loads(urllib.request.urlopen(req, timeout=30).read())
 
 
 def list_venues(region, query=None):
