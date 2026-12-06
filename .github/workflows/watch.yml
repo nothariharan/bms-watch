@@ -1,0 +1,29 @@
+name: bms-watch
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  push:
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    env:
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install curl_cffi
+      - name: Probe (is BMS reachable from GitHub IPs?)
+        run: python bms_watch.py venues "${{ vars.BMS_REGION || 'BANG' }}" | head -5
+      - name: Check bookings
+        if: ${{ vars.BMS_MOVIE != '' }}
+        run: |
+          args=(--movie "${{ vars.BMS_MOVIE }}" --date "${{ vars.BMS_DATE }}" --region "${{ vars.BMS_REGION }}")
+          for c in ${{ vars.BMS_CINEMAS }}; do args+=(--cinema "$c"); done
+          if python bms_watch.py check "${args[@]}"; then
+            gh workflow disable bms-watch   # found + alerted: stop polling
+          fi
